@@ -279,6 +279,18 @@ pub fn scan(runner: &Runner) -> Result<Vec<Receiver>, String> {
 
 /// Lists this Mac's output devices, as the tap helper reports them.
 pub fn local_devices(tap: &Path) -> Result<Vec<Receiver>, String> {
+    Ok(local_listing(tap)?.into_iter().map(|(receiver, _)| receiver).collect())
+}
+
+/// The outputs on this Mac, each with whether it is headphones (the tap decides that).
+pub fn local_listing(tap: &Path) -> Result<Vec<(Receiver, bool)>, String> {
+    #[derive(Deserialize)]
+    struct Listed {
+        #[serde(flatten)]
+        receiver: Receiver,
+        #[serde(default)]
+        headphones: bool,
+    }
     let output = Command::new(tap)
         .arg("devices")
         .stderr(Stdio::piped())
@@ -287,7 +299,9 @@ pub fn local_devices(tap: &Path) -> Result<Vec<Receiver>, String> {
     if !output.status.success() {
         return Err("could not list the outputs".into());
     }
-    serde_json::from_slice(&output.stdout).map_err(|e| format!("could not read the outputs: {e}"))
+    let listed: Vec<Listed> =
+        serde_json::from_slice(&output.stdout).map_err(|e| format!("could not read the outputs: {e}"))?;
+    Ok(listed.into_iter().map(|l| (l.receiver, l.headphones)).collect())
 }
 
 fn run_json(runner: &Runner, command: &str) -> Result<Vec<Receiver>, String> {

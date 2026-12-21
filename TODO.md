@@ -16,6 +16,7 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done.
 
 ## Done
 
+- [x] Headphones take over (0.9.4): when macOS moves the sound to headphones, mao selects them and unticks the other outputs on this Mac. An info-view switch, off by default, also stops the AirPlay receivers.
 - [x] Volume that follows the Mac's volume keys: AirPlay receivers scale with the Mac's output volume (0.9.1).
 - [x] Remember AirPlay receivers (0.8.5): an info-view switch, off by default, that starts remembered receivers once the launch search has found them.
 - [x] Notify when a ticked receiver is lost (0.8.2): one macOS notification per drop.

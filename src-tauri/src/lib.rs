@@ -128,6 +128,17 @@ fn set_notify_on_drop(enabled: bool, controller: State<Arc<Controller>>) -> Resu
 }
 
 #[tauri::command]
+fn get_switch_to_headphones(controller: State<Arc<Controller>>) -> bool {
+    controller.switch_to_headphones()
+}
+
+#[tauri::command]
+fn set_switch_to_headphones(enabled: bool, controller: State<Arc<Controller>>) -> Result<bool, String> {
+    controller.set_switch_to_headphones(enabled)?;
+    Ok(controller.switch_to_headphones())
+}
+
+#[tauri::command]
 fn get_remember_receivers(controller: State<Arc<Controller>>) -> bool {
     controller.remember_receivers()
 }
@@ -301,7 +312,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 pub fn run() {
     tauri::Builder::default()
         .manage(Popover::default())
-        .invoke_handler(tauri::generate_handler![get_status, set_selected, refresh_receivers, quit_app, about, open_url, login_item, set_login_item, set_volume, set_mute, set_local_volume, set_local_mute, toggle_mute_all, get_notify_on_drop, set_notify_on_drop, get_remember_receivers, set_remember_receivers, start_calibration, cancel_calibration])
+        .invoke_handler(tauri::generate_handler![get_status, set_selected, refresh_receivers, quit_app, about, open_url, login_item, set_login_item, set_volume, set_mute, set_local_volume, set_local_mute, toggle_mute_all, get_notify_on_drop, set_notify_on_drop, get_switch_to_headphones, set_switch_to_headphones, get_remember_receivers, set_remember_receivers, start_calibration, cancel_calibration])
         .on_window_event(|window, event| {
             // The popover behaves like a menu: clicking elsewhere dismisses it.
             if let WindowEvent::Focused(false) = event {

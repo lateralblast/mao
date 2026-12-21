@@ -2,7 +2,7 @@
 
 # mao
 
-Version: 0.9.3
+Version: 0.9.4
 
 mao (Multi Audio/AirPlay Output) is a menu bar app for macOS. It sends your Mac's audio to several AirPlay receivers, such as HomePods, at once, and to one output on the Mac itself.
 
@@ -18,6 +18,7 @@ mao (Multi Audio/AirPlay Output) is a menu bar app for macOS. It sends your Mac'
 - **Volume keys.** When the Mac's volume changes, from the volume keys or the Sound menu, every streaming AirPlay receiver and the output on your Mac move with it, and keep their levels relative to each other.
 - **Volume and mute for every streaming output.** Each AirPlay receiver, and each output on your Mac, has a volume slider and a mute button. Muting keeps the level for when you unmute.
 - **Reconnects by itself.** A ticked receiver that drops off the network is retried every 10 seconds. A macOS notification can say when one drops, if you turn that on in the info view (off by default).
+- **Headphones take over.** When macOS moves the sound to headphones, mao ticks them and unticks the other outputs on your Mac, so the popover shows what is playing. With *Headphones also stop AirPlay receivers* on in the info view (off by default), AirPlay receivers stop too. Headphones are recognised by the headphone jack, or by a name containing *headphone*, *headset*, *earbud*, *earpod*, *AirPods* or *buds*.
 - **Remembers your outputs.** The outputs on your Mac you choose are saved. AirPlay receivers can be remembered too, with the *Remember AirPlay receivers* switch in the info view (off by default). Remembered receivers start once the launch-time search has found them.
 - **Follows the Mac's output at launch.** The output the Mac is using is ticked when mao starts.
 - **Calibrate sync.** Lines up the receivers with a click track, measured with your Mac's microphone. It asks before it uses the microphone.

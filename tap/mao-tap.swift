@@ -38,8 +38,8 @@ func stringProperty(_ object: AudioObjectID, _ selector: AudioObjectPropertySele
     return reference.takeRetainedValue() as String
 }
 
-func uintProperty(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
-    var addr = address(selector)
+func uintProperty(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> UInt32? {
+    var addr = address(selector, scope)
     var value: UInt32 = 0
     var size = UInt32(MemoryLayout<UInt32>.size)
     guard AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &value) == 0 else { return nil }
@@ -227,7 +227,7 @@ func writeAll(_ samples: [Int16]) -> Bool {
 // MARK: - Modes: devices, output
 
 func runDevices() -> Never {
-    var found: [(name: String, uid: String)] = []
+    var found: [(name: String, uid: String, headphones: Bool)] = []
     for id in allDeviceIDs() {
         guard hasOutputStreams(id) else { continue }
         // AirPlay outputs are handled by the streamer, and the helper's own devices are not listed.
@@ -235,13 +235,26 @@ func runDevices() -> Never {
         guard let uid = stringProperty(id, kAudioDevicePropertyDeviceUID) else { continue }
         let name = stringProperty(id, kAudioObjectPropertyName) ?? uid
         if name.hasPrefix("mao-") { continue }
-        found.append((name, uid))
+        found.append((name, uid, isHeadphones(id, name: name)))
     }
     found.sort { $0.name.lowercased() < $1.name.lowercased() }
-    let list: [[String: String]] = found.map { ["identifier": "local:" + $0.uid, "name": $0.name, "address": ""] }
+    let list: [[String: Any]] = found.map {
+        ["identifier": "local:" + $0.uid, "name": $0.name, "address": "", "headphones": $0.headphones]
+    }
     let data = (try? JSONSerialization.data(withJSONObject: list)) ?? Data("[]".utf8)
     FileHandle.standardOutput.write(data)
     exit(0)
+}
+
+/// Whether an output is headphones: the built-in headphone jack (its data source is `hdpn`), or a
+/// device whose name says so. Headphones and speakers can share a transport, so the name is checked too.
+func isHeadphones(_ id: AudioObjectID, name: String) -> Bool {
+    let headphoneJack: UInt32 = 0x6864_706E // 'hdpn'
+    if uintProperty(id, kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput) == headphoneJack {
+        return true
+    }
+    let lowered = name.lowercased()
+    return ["headphone", "headset", "earbud", "earpod", "airpods", "buds"].contains { lowered.contains($0) }
 }
 
 func runOutput() -> Never {

@@ -259,6 +259,7 @@ function showInfo(about) {
   refreshLoginItem();
   refreshNotifications();
   refreshRemember();
+  refreshHeadphones();
   document.getElementById("version").textContent = `Version ${about.version}`;
   document.getElementById("help-title").textContent = about.help_title;
   renderHelp(about.help);
@@ -323,6 +324,29 @@ rememberToggle.addEventListener("change", async () => {
     rememberToggle.checked = await invoke("set_remember_receivers", { enabled: rememberToggle.checked });
   } catch (err) {
     rememberToggle.checked = !rememberToggle.checked;
+    errorLine.hidden = false;
+    errorLine.textContent = String(err);
+  }
+});
+
+const headphonesSetting = document.getElementById("headphones-setting");
+const headphonesToggle = document.getElementById("headphones-toggle");
+headphonesSetting.addEventListener("click", (event) => event.stopPropagation());
+
+async function refreshHeadphones() {
+  try {
+    headphonesToggle.checked = await invoke("get_switch_to_headphones");
+  } catch (err) {
+    errorLine.hidden = false;
+    errorLine.textContent = String(err);
+  }
+}
+
+headphonesToggle.addEventListener("change", async () => {
+  try {
+    headphonesToggle.checked = await invoke("set_switch_to_headphones", { enabled: headphonesToggle.checked });
+  } catch (err) {
+    headphonesToggle.checked = !headphonesToggle.checked;
     errorLine.hidden = false;
     errorLine.textContent = String(err);
   }

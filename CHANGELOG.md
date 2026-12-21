@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-21
+
+### Added
+
+- Headphones take over: when macOS moves the sound to headphones, mao ticks them and unticks the other outputs on this Mac, so the popover shows what is playing. Headphones are the headphone jack, or a device whose name says headphones, headset, earbuds, earpods, AirPods or buds.
+- *Headphones also stop AirPlay receivers* switch in the info view (off by default). When it is on, headphones also stop the AirPlay receivers.
+
 ## [0.9.3] - 2026-11-22
 
 ### Changed

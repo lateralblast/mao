@@ -36,6 +36,9 @@ struct Saved {
     /// How many milliseconds each AirPlay receiver is held back, from calibration.
     #[serde(default)]
     delays: BTreeMap<String, f64>,
+    /// Whether plugging in headphones makes them the only output. Off by default.
+    #[serde(default)]
+    switch_to_headphones: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -111,6 +114,11 @@ struct Inner {
     calibrating: bool,
     /// Set by "Cancel", and checked between the steps of a calibration.
     cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// The headphone outputs on this Mac at the last listing. A new one means headphones were plugged in.
+    headphones_seen: BTreeSet<String>,
+    /// The system output as mao last knew it: set by mao when it changes the output, and read
+    /// back on each refresh. A different output then means macOS changed it.
+    output_seen: Option<String>,
     /// At launch, with receivers remembered: they are not started until the search has found them.
     startup_pending: bool,
     error: Option<String>,
@@ -162,14 +170,19 @@ impl Controller {
         inner.startup_pending = inner.saved.remember_receivers
             && inner.saved.selected.iter().any(|r| !stream::is_local(&r.identifier));
         if let Some(tap) = paths::tap_binary() {
-            if let (Ok(current), Ok(local)) = (stream::system_output(&tap), stream::local_devices(&tap)) {
-                if let Some(device) = local
+            if let (Ok(current), Ok(listing)) = (stream::system_output(&tap), stream::local_listing(&tap)) {
+                // Headphones already plugged in at launch are not new, so they do not take over.
+                inner.headphones_seen = headphone_ids(&listing);
+                inner.output_seen = Some(current.clone());
+                if let Some(device) = listing
                     .iter()
+                    .map(|(receiver, _)| receiver)
                     .find(|d| stream::local_uid(&d.identifier) == Some(current.as_str()))
                     .cloned()
                 {
                     inner.saved.selected.retain(|r| !stream::is_local(&r.identifier));
                     inner.saved.selected.push(device.clone());
+                    let local = listing.into_iter().map(|(receiver, _)| receiver).collect();
                     self.set_local_locked(app, &mut inner, local);
                     let saved = inner.saved.clone();
                     let _ = self.save(&saved);
@@ -262,6 +275,17 @@ impl Controller {
     pub fn set_remember_receivers(&self, enabled: bool) -> Result<(), String> {
         let mut inner = self.lock();
         inner.saved.remember_receivers = enabled;
+        let saved = inner.saved.clone();
+        self.save(&saved)
+    }
+
+    pub fn switch_to_headphones(&self) -> bool {
+        self.lock().saved.switch_to_headphones
+    }
+
+    pub fn set_switch_to_headphones(&self, enabled: bool) -> Result<(), String> {
+        let mut inner = self.lock();
+        inner.saved.switch_to_headphones = enabled;
         let saved = inner.saved.clone();
         self.save(&saved)
     }
@@ -529,12 +553,19 @@ impl Controller {
         }
         loop {
             let result = match paths::tap_binary() {
-                Some(tap) => stream::local_devices(&tap),
+                Some(tap) => stream::local_listing(&tap),
                 None => Err("the audio tap is missing from the app".to_string()),
             };
             let mut inner = self.lock();
-            if let Ok(local) = result {
+            if let Ok(listing) = result {
+                let appeared = headphones_appeared(&mut inner.headphones_seen, &listing);
+                let moved = output_moved_to_headphones(&mut inner, &listing);
+                let local = listing.into_iter().map(|(receiver, _)| receiver).collect();
                 self.set_local_locked(app, &mut inner, local);
+                // Headphones that appeared, or that macOS switched the output to, are followed.
+                if let Some(identifier) = moved.or_else(|| appeared.first().cloned()) {
+                    self.take_over_locked(app, &mut inner, &identifier);
+                }
             }
             read_local_levels_locked(&mut inner);
             if inner.local_dirty {
@@ -548,6 +579,28 @@ impl Controller {
             let _ = app.emit(STATUS_EVENT, status);
             return;
         }
+    }
+
+    /// Makes the headphone output `identifier` the selected local output, unticking the others.
+    /// The AirPlay receivers stop too when the switch is on; otherwise they keep streaming.
+    fn take_over_locked(self: &Arc<Self>, app: &AppHandle, inner: &mut Inner, identifier: &str) {
+        let mut next: Vec<Receiver> = if inner.saved.switch_to_headphones {
+            Vec::new()
+        } else {
+            inner.saved.selected.iter().filter(|r| !stream::is_local(&r.identifier)).cloned().collect()
+        };
+        let headphones = merge_selection(&[], &inner.available, &[identifier.to_string()]);
+        if headphones.is_empty() {
+            return;
+        }
+        next.extend(headphones);
+        if next == inner.saved.selected {
+            return;
+        }
+        inner.saved.selected = next;
+        let saved = inner.saved.clone();
+        let _ = self.save(&saved);
+        self.sync_locked(app, inner);
     }
 
     /// Records the outputs on this Mac. A saved selection that moved to a new identifier is
@@ -737,6 +790,7 @@ impl Controller {
                     .and_then(|tap| stream::set_system_output(&tap, &uid));
                 match result {
                     Ok(()) => {
+                        inner.output_seen = Some(uid.clone());
                         read_local_levels_locked(inner);
                         inner.links.insert(
                             identifier.clone(),
@@ -854,8 +908,9 @@ fn restore_output_locked(controller: &Controller, inner: &mut Inner) {
     let restored = paths::tap_binary()
         .ok_or_else(|| "the audio tap is missing from the app".to_string())
         .and_then(|tap| stream::set_system_output(&tap, &original));
-    if let Err(error) = restored {
-        inner.error = Some(error);
+    match restored {
+        Ok(()) => inner.output_seen = Some(original),
+        Err(error) => inner.error = Some(error),
     }
 }
 
@@ -969,6 +1024,38 @@ fn build_status(inner: &Inner) -> Status {
 }
 
 /// The new selection: each wanted identifier, using the freshest details we have.
+/// The identifiers of the outputs on this Mac that are headphones.
+fn headphone_ids(listing: &[(Receiver, bool)]) -> BTreeSet<String> {
+    listing
+        .iter()
+        .filter(|(_, headphones)| *headphones)
+        .map(|(receiver, _)| receiver.identifier.clone())
+        .collect()
+}
+
+/// The headphone output macOS has moved the system output to, if the output changed since mao
+/// last knew it. None when mao changed it itself, or it is not headphones.
+fn output_moved_to_headphones(inner: &mut Inner, listing: &[(Receiver, bool)]) -> Option<String> {
+    let tap = paths::tap_binary()?;
+    let current = stream::system_output(&tap).ok()?;
+    if inner.output_seen.as_deref() == Some(current.as_str()) {
+        return None;
+    }
+    inner.output_seen = Some(current.clone());
+    listing
+        .iter()
+        .find(|(receiver, headphones)| *headphones && stream::local_uid(&receiver.identifier) == Some(current.as_str()))
+        .map(|(receiver, _)| receiver.identifier.clone())
+}
+
+/// Updates the headphones seen, and returns the headphone outputs that were not seen before.
+fn headphones_appeared(seen: &mut BTreeSet<String>, listing: &[(Receiver, bool)]) -> Vec<String> {
+    let now = headphone_ids(listing);
+    let appeared = now.difference(seen).cloned().collect();
+    *seen = now;
+    appeared
+}
+
 pub fn merge_selection(saved: &[Receiver], available: &[Receiver], wanted: &[String]) -> Vec<Receiver> {
     let mut merged: Vec<Receiver> = Vec::new();
     for identifier in wanted {
@@ -1087,6 +1174,7 @@ mod tests {
                 notify_on_drop: false,
                 remember_receivers: false,
                 delays: BTreeMap::new(),
+                switch_to_headphones: false,
             },
             available: vec![receiver("A", "Kitchen", "10.0.0.1"), receiver("B", "Lounge", "10.0.0.2")],
             links: BTreeMap::from([(
@@ -1139,6 +1227,7 @@ mod tests {
             notify_on_drop: false,
             remember_receivers: false,
             delays: BTreeMap::new(),
+            switch_to_headphones: false,
         };
         let kept = persistable(&saved);
         assert_eq!(kept.selected.len(), 1);
@@ -1181,5 +1270,27 @@ mod tests {
     fn dedupe_keeps_the_first_address_per_identifier() {
         let found = vec![receiver("A", "Kitchen", "10.0.0.1"), receiver("A", "Kitchen", "10.0.0.2")];
         assert_eq!(dedupe(found).len(), 1);
+    }
+
+    #[test]
+    fn headphones_that_were_not_seen_before_have_appeared() {
+        let plugged = vec![
+            (receiver("local:Speakers", "Speakers", ""), false),
+            (receiver("local:USB", "USB Headset", ""), true),
+        ];
+        let mut seen = BTreeSet::new();
+        assert_eq!(headphones_appeared(&mut seen, &plugged), vec!["local:USB".to_string()]);
+        // Still there on the next listing: not new.
+        assert!(headphones_appeared(&mut seen, &plugged).is_empty());
+    }
+
+    #[test]
+    fn headphones_unplugged_then_plugged_again_appear_again() {
+        let with = vec![(receiver("local:Jack", "Built-in", ""), true)];
+        let without = vec![(receiver("local:Jack", "Built-in", ""), false)];
+        let mut seen = BTreeSet::new();
+        assert_eq!(headphones_appeared(&mut seen, &with).len(), 1);
+        assert!(headphones_appeared(&mut seen, &without).is_empty());
+        assert_eq!(headphones_appeared(&mut seen, &with).len(), 1);
     }
 }
