@@ -9,7 +9,9 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done.
 - [~] Per-receiver delay (built in 0.8.7, not yet verified on receivers): hold each receiver back by its own amount, so receivers line up. Fixes the measured offset (Kitchen about 0.15 s behind Front Bedroom).
 - [~] Built-in sync check (built in 0.8.7, not yet run on receivers): the Calibrate sync button in the info view.
 - [ ] Presets: save a set of receivers and outputs, and switch between them.
-- [ ] Several outputs on this Mac at once. The Mac has one system output, so this needs a different approach, such as an aggregate device, and it brings back the clock problems seen earlier.
+- [ ] Per-app routing: send one app to a chosen output, with the rest of the Mac's audio going elsewhere. Today mao sends the whole system mix. Needs per-process capture in the tap helper. Compare SoundSource 6 and Audio Hijack.
+- [ ] Per-app volume: a volume slider per playing app, built on the per-app capture above. Compare Tutti and SoundSource.
+- [ ] Several outputs on this Mac at once, including Bluetooth headphones. Bluetooth outputs already work as one local output, like the built-in speakers, but only one local output can play at a time. The Mac has one system output, so this needs a different approach, such as an aggregate device, and it brings back the clock problems seen earlier.
 
 
 ## Done
